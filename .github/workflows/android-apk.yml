@@ -39,7 +39,7 @@ jobs:
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Configure Android background playback
+      - name: Configure Android app
         run: npm run configure:android
 
       - name: Set up Gradle
@@ -52,7 +52,7 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ddm-music-android
+          name: ddm-lousha-v1-android
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
@@ -63,7 +63,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           if ! gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release create "$GITHUB_REF_NAME" --title "DDM Music $GITHUB_REF_NAME" --generate-notes
+            gh release create "$GITHUB_REF_NAME" --title "DDM LOUSHA V1 $GITHUB_REF_NAME" --generate-notes
           fi
-          cp android/app/build/outputs/apk/debug/app-debug.apk ddm-music.apk
-          gh release upload "$GITHUB_REF_NAME" ddm-music.apk --clobber
+          cp android/app/build/outputs/apk/debug/app-debug.apk ddm-lousha-v1.apk
+          gh release upload "$GITHUB_REF_NAME" ddm-lousha-v1.apk --clobber

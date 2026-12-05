@@ -1,6 +1,36 @@
 const { existsSync, readFileSync, readdirSync, writeFileSync } = require('node:fs');
 const path = require('node:path');
 
+const capacitorConfigPath = 'capacitor.config.json';
+if (!existsSync(capacitorConfigPath)) {
+  throw new Error(`Capacitor config not found: ${capacitorConfigPath}`);
+}
+
+const capacitorConfig = JSON.parse(readFileSync(capacitorConfigPath, 'utf8'));
+if (typeof capacitorConfig.appName !== 'string' || !capacitorConfig.appName.trim()) {
+  throw new Error(`Capacitor config must define a non-empty appName: ${capacitorConfigPath}`);
+}
+
+const stringsPath = path.join('android', 'app', 'src', 'main', 'res', 'values', 'strings.xml');
+if (!existsSync(stringsPath)) {
+  throw new Error(`Android strings not found: ${stringsPath}. Run "npx cap add android" first.`);
+}
+
+const escapeXml = value => value.replace(/[<>&]/g, character => ({
+  '<': '&lt;',
+  '>': '&gt;',
+  '&': '&amp;'
+})[character]);
+let strings = readFileSync(stringsPath, 'utf8');
+for (const name of ['app_name', 'title_activity_main']) {
+  const resource = new RegExp(`<string\\s+name="${name}">[\\s\\S]*?<\\/string>`);
+  if (!resource.test(strings)) {
+    throw new Error(`Android string resource "${name}" not found in ${stringsPath}`);
+  }
+  strings = strings.replace(resource, `<string name="${name}">${escapeXml(capacitorConfig.appName)}</string>`);
+}
+writeFileSync(stringsPath, strings);
+
 const manifestPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
 if (!existsSync(manifestPath)) {
   throw new Error(`Android manifest not found: ${manifestPath}. Run "npx cap add android" first.`);
