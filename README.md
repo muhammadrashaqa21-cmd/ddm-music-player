@@ -8,7 +8,11 @@ Koneksi internet diperlukan untuk memuat Tailwind CSS, ikon, dan font dari CDN.
 
 Rilis terbaru tersedia di [GitHub Releases](https://github.com/muhammadrashaqa21-cmd/ddm-music-player/releases/latest/download/ddm-lousha-v1.apk). Unduh `ddm-lousha-v1.apk`, buka di perangkat Android, lalu izinkan pemasangan dari sumber ini jika diminta.
 
-Setiap tag versi baru dengan format `v*` menjalankan workflow **Build Android APK**. Workflow membangun APK dan melampirkannya pada GitHub Release. Tag `v1.0.7` digunakan untuk rilis awal DDM LOUSHA V1.
+Setiap tag versi baru dengan format `v*` menjalankan workflow **Build Android APK**. Workflow menaikkan versi Android sesuai tag, membangun APK, lalu melampirkannya pada GitHub Release.
+
+## Optimalisasi audio
+
+Output audio kini memakai kompresor untuk mengurangi clipping, synth dijadwalkan lebih awal agar tidak bergantung pada ketepatan timer UI, dan transient hi-hat diberi fade agar tidak berbunyi seperti klik. Jika suara kresek masih terdengar, pilih EQ **Flat**, matikan Bass Boost dan Lousha Spatial, lalu coba earphone atau perangkat lain untuk membantu membedakan masalah audio aplikasi dari perangkat.
 
 ## Build lokal
 

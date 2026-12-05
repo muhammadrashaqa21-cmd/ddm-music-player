@@ -941,6 +941,15 @@
             masterGain = audioCtx.createGain();
             masterGain.gain.value = isMuted ? 0 : volume;
 
+            const outputCompressor = audioCtx.createDynamicsCompressor();
+            outputCompressor.threshold.value = -10;
+            outputCompressor.knee.value = 3;
+            outputCompressor.ratio.value = 16;
+            outputCompressor.attack.value = 0.003;
+            outputCompressor.release.value = 0.12;
+            const outputHeadroom = audioCtx.createGain();
+            outputHeadroom.gain.value = 0.75;
+
             analyser = audioCtx.createAnalyser();
             analyser.fftSize = 256;
             analyser.smoothingTimeConstant = 0.82;
@@ -976,7 +985,9 @@
             spatialDryGain.connect(masterGain);
             spatialWetGain.connect(masterGain);
 
-            masterGain.connect(analyser);
+            masterGain.connect(outputCompressor);
+            outputCompressor.connect(outputHeadroom);
+            outputHeadroom.connect(analyser);
             analyser.connect(audioCtx.destination);
 
             localMediaSource = audioCtx.createMediaElementSource(localAudioEl);
@@ -1005,88 +1016,99 @@
          * 4. BUILT-IN SYNTHESIZER GENERATOR
          * ============================================================================
          */
+        function scheduleSynthStep(track, time, stepDuration, stepIndex) {
+            const scale = track.scale;
+            const noteIndex = (stepIndex * 3 + Math.floor(stepIndex / 4)) % scale.length;
+            const freq = scale[noteIndex] * (stepIndex % 8 === 7 ? 2 : 1);
+
+            const osc = audioCtx.createOscillator();
+            const noteGain = audioCtx.createGain();
+            const noteFilter = audioCtx.createBiquadFilter();
+
+            osc.type = track.waveType || 'sine';
+            osc.frequency.setValueAtTime(freq, time);
+
+            noteFilter.type = 'lowpass';
+            noteFilter.frequency.setValueAtTime(1400 + Math.sin(stepIndex * 0.5) * 600, time);
+
+            noteGain.gain.setValueAtTime(0.001, time);
+            noteGain.gain.exponentialRampToValueAtTime(0.11, time + 0.04);
+            noteGain.gain.exponentialRampToValueAtTime(0.0008, time + stepDuration * 1.8);
+
+            osc.connect(noteFilter);
+            noteFilter.connect(noteGain);
+            noteGain.connect(bassBoostFilter);
+
+            osc.start(time);
+            osc.stop(time + stepDuration * 1.9);
+
+            if (stepIndex % 4 === 0) {
+                const bassOsc = audioCtx.createOscillator();
+                const bassGain = audioCtx.createGain();
+                bassOsc.type = 'triangle';
+                const bassMultiplier = stepIndex % 16 === 8 ? 1.25 : 1;
+                bassOsc.frequency.setValueAtTime(track.bassFreq * bassMultiplier, time);
+
+                bassGain.gain.setValueAtTime(0.001, time);
+                bassGain.gain.exponentialRampToValueAtTime(0.22, time + 0.03);
+                bassGain.gain.exponentialRampToValueAtTime(0.001, time + stepDuration * 3.5);
+
+                bassOsc.connect(bassGain);
+                bassGain.connect(bassBoostFilter);
+
+                bassOsc.start(time);
+                bassOsc.stop(time + stepDuration * 3.6);
+            }
+
+            if (stepIndex % 2 === 1) {
+                const bufferSize = Math.floor(audioCtx.sampleRate * 0.04);
+                const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+                const data = noiseBuffer.getChannelData(0);
+                for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+                const noise = audioCtx.createBufferSource();
+                noise.buffer = noiseBuffer;
+
+                const hpFilter = audioCtx.createBiquadFilter();
+                hpFilter.type = 'highpass';
+                hpFilter.frequency.value = 7000;
+
+                const hatGain = audioCtx.createGain();
+                hatGain.gain.setValueAtTime(0.0001, time);
+                hatGain.gain.exponentialRampToValueAtTime(0.018, time + 0.003);
+                hatGain.gain.exponentialRampToValueAtTime(0.0001, time + 0.04);
+
+                noise.connect(hpFilter);
+                hpFilter.connect(hatGain);
+                hatGain.connect(bassBoostFilter);
+                noise.start(time);
+            }
+        }
+
         function startSynthPlayback(track) {
             stopSynthPlayback();
             initAudioEngine();
 
-            const stepDurationMs = (60 / (track.bpm * playbackRate)) * 1000 / 2;
+            const stepDuration = 60 / (track.bpm * playbackRate) / 2;
+            const lookAhead = 0.1;
             synthStep = 0;
+            let nextStepTime = audioCtx.currentTime + 0.05;
 
-            const triggerStep = () => {
-                if (!isPlaying || track.isLocal) return;
-                const now = audioCtx.currentTime;
-
-                const scale = track.scale;
-                const noteIndex = (synthStep * 3 + Math.floor(synthStep / 4)) % scale.length;
-                const freq = scale[noteIndex] * (synthStep % 8 === 7 ? 2 : 1);
-
-                const osc = audioCtx.createOscillator();
-                const noteGain = audioCtx.createGain();
-                const noteFilter = audioCtx.createBiquadFilter();
-
-                osc.type = track.waveType || 'sine';
-                osc.frequency.setValueAtTime(freq, now);
-
-                noteFilter.type = 'lowpass';
-                noteFilter.frequency.setValueAtTime(1400 + Math.sin(synthStep * 0.5) * 600, now);
-
-                noteGain.gain.setValueAtTime(0.001, now);
-                noteGain.gain.exponentialRampToValueAtTime(0.11, now + 0.04);
-                noteGain.gain.exponentialRampToValueAtTime(0.0008, now + (stepDurationMs / 1000) * 1.8);
-
-                osc.connect(noteFilter);
-                noteFilter.connect(noteGain);
-                noteGain.connect(bassBoostFilter);
-
-                osc.start(now);
-                osc.stop(now + (stepDurationMs / 1000) * 1.9);
-
-                if (synthStep % 4 === 0) {
-                    const bassOsc = audioCtx.createOscillator();
-                    const bassGain = audioCtx.createGain();
-                    bassOsc.type = 'triangle';
-                    const bassMultiplier = (synthStep % 16 === 8) ? 1.25 : 1;
-                    bassOsc.frequency.setValueAtTime(track.bassFreq * bassMultiplier, now);
-
-                    bassGain.gain.setValueAtTime(0.001, now);
-                    bassGain.gain.exponentialRampToValueAtTime(0.22, now + 0.03);
-                    bassGain.gain.exponentialRampToValueAtTime(0.001, now + (stepDurationMs / 1000) * 3.5);
-
-                    bassOsc.connect(bassGain);
-                    bassGain.connect(bassBoostFilter);
-
-                    bassOsc.start(now);
-                    bassOsc.stop(now + (stepDurationMs / 1000) * 3.6);
+            const scheduleUpcomingSteps = () => {
+                const currentTime = audioCtx.currentTime;
+                if (nextStepTime < currentTime - stepDuration) {
+                    nextStepTime = currentTime + 0.02;
                 }
 
-                if (synthStep % 2 === 1) {
-                    const bufferSize = audioCtx.sampleRate * 0.04;
-                    const noiseBuffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
-                    const data = noiseBuffer.getChannelData(0);
-                    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
-
-                    const noise = audioCtx.createBufferSource();
-                    noise.buffer = noiseBuffer;
-
-                    const hpFilter = audioCtx.createBiquadFilter();
-                    hpFilter.type = 'highpass';
-                    hpFilter.frequency.value = 7000;
-
-                    const hatGain = audioCtx.createGain();
-                    hatGain.gain.setValueAtTime(0.03, now);
-                    hatGain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-
-                    noise.connect(hpFilter);
-                    hpFilter.connect(hatGain);
-                    hatGain.connect(bassBoostFilter);
-                    noise.start(now);
+                while (nextStepTime < currentTime + lookAhead) {
+                    scheduleSynthStep(track, nextStepTime, stepDuration, synthStep);
+                    synthStep++;
+                    nextStepTime += stepDuration;
                 }
-
-                synthStep++;
             };
 
-            triggerStep();
-            synthStepTimer = setInterval(triggerStep, stepDurationMs);
+            scheduleUpcomingSteps();
+            synthStepTimer = setInterval(scheduleUpcomingSteps, 25);
         }
 
         function stopSynthPlayback() {

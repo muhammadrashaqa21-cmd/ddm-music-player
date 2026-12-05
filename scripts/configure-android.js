@@ -31,6 +31,40 @@ for (const name of ['app_name', 'title_activity_main']) {
 }
 writeFileSync(stringsPath, strings);
 
+const packagePath = 'package.json';
+const packageJson = JSON.parse(readFileSync(packagePath, 'utf8'));
+const appVersion = process.env.APP_VERSION || packageJson.version;
+const versionMatch = typeof appVersion === 'string'
+  ? appVersion.match(/^v?(\d+)\.(\d+)\.(\d+)$/)
+  : null;
+if (!versionMatch) {
+  throw new Error(`App version must use semver MAJOR.MINOR.PATCH: ${appVersion}`);
+}
+
+const [, majorText, minorText, patchText] = versionMatch;
+const [major, minor, patch] = [majorText, minorText, patchText].map(Number);
+if (minor >= 1000 || patch >= 1000) {
+  throw new Error(`App version components must be less than 1000: ${appVersion}`);
+}
+const versionCode = major * 1_000_000 + minor * 1_000 + patch;
+if (!Number.isSafeInteger(versionCode) || versionCode < 1 || versionCode > 2_100_000_000) {
+  throw new Error(`App version cannot be represented as an Android versionCode: ${appVersion}`);
+}
+
+const buildGradlePath = path.join('android', 'app', 'build.gradle');
+if (!existsSync(buildGradlePath)) {
+  throw new Error(`Android build file not found: ${buildGradlePath}. Run "npx cap add android" first.`);
+}
+
+let buildGradle = readFileSync(buildGradlePath, 'utf8');
+if (!/versionCode\s+\d+/.test(buildGradle) || !/versionName\s+["'][^"']+["']/.test(buildGradle)) {
+  throw new Error(`Android version settings not found in ${buildGradlePath}`);
+}
+buildGradle = buildGradle
+  .replace(/versionCode\s+\d+/, `versionCode ${versionCode}`)
+  .replace(/versionName\s+["'][^"']+["']/, `versionName "${major}.${minor}.${patch}"`);
+writeFileSync(buildGradlePath, buildGradle);
+
 const manifestPath = path.join('android', 'app', 'src', 'main', 'AndroidManifest.xml');
 if (!existsSync(manifestPath)) {
   throw new Error(`Android manifest not found: ${manifestPath}. Run "npx cap add android" first.`);
